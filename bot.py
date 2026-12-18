@@ -156,9 +156,14 @@ async def run_copilot(prompt, extra_flags=""):
         stderr=asyncio.subprocess.PIPE,
         cwd=REPO_DIR,
     )
-    stdout, _ = await proc.communicate()
+    stdout, stderr = await proc.communicate()
     output = strip_ansi(stdout.decode(errors="replace")).strip()
-    return strip_usage_stats(output) if output else "(empty response)"
+    error = strip_ansi(stderr.decode(errors="replace")).strip()
+    if output:
+        return strip_usage_stats(output)
+    if error:
+        return f"Copilot error:\n{strip_usage_stats(error)}"
+    return "(empty response)"
 
 
 async def run_copilot_session(prompt):
@@ -166,6 +171,13 @@ async def run_copilot_session(prompt):
     global _bot_session_id
     if _bot_session_id:
         r = await run_copilot(prompt, extra_flags=f"--resume={_bot_session_id}")
+        if "Model" in r and "not available" in r:
+            logger.warning(
+                f"Stored session {_bot_session_id[:12]} has unavailable model; starting a fresh session."
+            )
+            _bot_session_id = None
+            _save_session_id(None)
+            r = await run_copilot(prompt)
     else:
         r = await run_copilot(prompt)
     ss = list_sessions(1)
